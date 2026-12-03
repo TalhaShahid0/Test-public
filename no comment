@@ -1,36 +1,37 @@
-# ============================================================================
-# MERGE_NB: sync an Oracle MV query into an append-only Delta table
-# ============================================================================
+# ============================================================
+# ORCHESTRATOR_NB: runs all sync pipelines in one time-boxed run
+# ============================================================
 #
-# deltaUpsertAndSync compares the source query with the latest version of the
-# target and appends only the changes. Rows are never updated in place:
-#   I = new or revived row, U = changed row (mode B only),
-#   D = soft delete (a copy of the old row with is_deleted = 1).
-# Each pipeline run is one batch, tracked in the batch control table.
+# Requires MERGE_NB (%run it first): uses run_batch_tracked_merge() and
+# configure_spark_for_efficiency(). The pipelines come from CONFIG_NB.
 #
-# Two modes, chosen by primary_keys:
-#   A. primary_keys = ""          row_hash over the whole row. A changed row
-#                                 becomes a D of the old version + an I.
-#   B. primary_keys = "COL, ..."  row_hash over the PKs; the other columns are
-#                                 compared with <=> to find updates.
-# identity_column is not part of row_hash. Mode A keys come from
-# max+1..max+N over the source rows; mode B keys are looked up by PK.
+# What it does:
+#   - Runs every pipeline in pipeline_configs with retries. Each round is
+#     logged in ALLERGY_ETL_RUN_LOG, each attempt in ALLERGY_ETL_STEP_LOG.
+#   - A pipeline starts only after every earlier pipeline it depends on has
+#     finished (it reads that target, writes the same target, or lists it in
+#     cfg["depends_on"]).
+#   - max_parallel = 1 runs one pipeline at a time in config order. 2 or more
+#     runs independent pipelines together, longest expected chain first, and
+#     never two heavy ones (>= heavy_minutes) at the same time.
 #
-# How it stays fast:
-#   - row_hash is computed once while the source is staged. Source and target
-#     are partitioned on it, so the compare join needs no extra shuffle.
-#   - Mode A reads only ROW_HASH, IS_DELETED, DW_UPDATED_AT and BATCH_ID from
-#     the target; full rows are read back only for the rows being deleted.
-#   - Mode A finds inserts and deletes in one full outer join, fed straight
-#     from the source query, so the whole source is never cached.
-#   - A first load (empty target) appends the staged source directly.
-#   - Optimized write: each append writes a few large files, not ~200 small.
-#   - Every step prints a "[time] <pipeline> | <step>" line.
+# Time box (Fabric ends a session after 4 hours):
+#   - Expected time of a pipeline = longest of its last 3 runs x 1.25.
+#   - No new pipeline starts after start_cutoff_hours (3), or when it would
+#     not finish before the session limit. The round then stops cleanly with
+#     STATUS 'STOPPED_TIME_LIMIT' and the rest in PENDING_PIPELINE_NAMES.
+#   - The last cell exits with that status, so the Data pipeline "Until" loop
+#     starts a fresh session and the next round resumes. Pipelines that
+#     already succeeded are skipped, unless something they depend on runs
+#     again. All rounds of a run share one RUN_ID (ROUND_NO 1, 2, ...).
 #
-# _MODE_A_ONE_PASS, _FIRST_LOAD_DIRECT and _OPTIMIZE_WRITE turn these on
-# (True). False falls back to the simpler, slower path with the same result.
+# Watchdog: each pipeline runs in a worker thread. The round stops if a
+# pipeline has no Spark job for stall_minutes (20) or runs longer than
+# max(2 x expected, expected + 30 min; 90 min in parallel mode): its Spark
+# jobs are cancelled, a thread dump is printed and the next round runs it
+# again (without the watchdog, and sequentially after a parallel stop).
 #
-# ExitCode 137 (executor out of memory): give each task more memory (fewer
-# cores per executor) or pass a higher shuffle_partitions to
-# configure_spark_for_efficiency().
-# ============================================================================
+# Cleanup: RUNNING rows left behind by a killed session are closed at start
+# (run rows -> ABANDONED, batch rows -> FAILED). A storage "server busy"
+# error waits busy_retry_wait_seconds (180) before the retry.
+# ============================================================
