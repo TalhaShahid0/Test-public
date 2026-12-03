@@ -1,37 +1,63 @@
-# ============================================================
-# ORCHESTRATOR_NB: runs all sync pipelines in one time-boxed run
-# ============================================================
+# ---------------------------------------------------------------------------
+# omop_extn_silver  ->  NEW CELL (add it below the prepImagingStudy cell)
+# Same pattern as Jay's prepImagingStudy: query -> createOrReplaceSparkManagedTable
+# -> rowCount -> omopLoggerInfo. Source: Oracle (Toad) query on CLARITY.DOC_INFORMATION.
+# ---------------------------------------------------------------------------
+
+def prepDocInformation(targetLakehouse: str | None = None, targetSchema: str = "silver"):
+    """prep silver staging table stg_doc_information in the given lakehouse + schema.
+    Same logic as the Oracle query (CLARITY.DOC_INFORMATION); spp.person_id is added
+    because the gold step joins gold_person on person_id."""
+
+    sql_query = """
+        SELECT DISTINCT
+            di.doc_pt_id AS pat_id,
+            pt.pat_mrn_id AS mrn,
+            zcdit.name AS doc_type,
+            zcds.name AS doc_status,
+            COALESCE(di.doc_recv_time, di.scan_inst_dttm) AS doc_dt,
+            di.doc_expir_time,
+            spp.person_id
+        FROM clarity_lh.clarity.doc_information di
+        JOIN clarity_lh.clarity.patient pt
+            ON di.doc_pt_id = pt.pat_id
+        JOIN omop_cdm_silver.person_mapping spp
+            ON spp.pat_id = pt.pat_id
+        LEFT JOIN clarity_lh.clarity.zc_doc_info_type zcdit
+            ON di.doc_info_type_c = zcdit.doc_info_type_c
+        LEFT JOIN clarity_lh.clarity.zc_doc_stat zcds
+            ON di.doc_stat_c = zcds.doc_stat_c
+    """
+
+    stagingTable = f"{targetSchema}.stg_doc_information"
+
+    createOrReplaceSparkManagedTable(
+        sparkSQLQuery=sql_query,
+        lakehouseName=targetLakehouse,
+        tableName=stagingTable,
+        dropTable=True,
+    )
+
+    fullTableName = f"{targetLakehouse}.{stagingTable}" if targetLakehouse else stagingTable
+    rowCount = spark.table(fullTableName).count()
+
+    omopLoggerInfo(
+        prepDocInformation.__name__
+        + " -> "
+        + "Staging table for doc information: "
+        + stagingTable
+        + " created in lakehouse: "
+        + str(targetLakehouse)
+        + " with rowCount: "
+        + str(rowCount),
+        logFolderPath,
+    )
+
+
+# ---------------------------------------------------------------------------
+# CALL: in the cell where prepImagingStudy(...) is called, add one line below it
+# with the SAME arguments, e.g.:
 #
-# Requires MERGE_NB (%run it first): uses run_batch_tracked_merge() and
-# configure_spark_for_efficiency(). The pipelines come from CONFIG_NB.
-#
-# What it does:
-#   - Runs every pipeline in pipeline_configs with retries. Each round is
-#     logged in ALLERGY_ETL_RUN_LOG, each attempt in ALLERGY_ETL_STEP_LOG.
-#   - A pipeline starts only after every earlier pipeline it depends on has
-#     finished (it reads that target, writes the same target, or lists it in
-#     cfg["depends_on"]).
-#   - max_parallel = 1 runs one pipeline at a time in config order. 2 or more
-#     runs independent pipelines together, longest expected chain first, and
-#     never two heavy ones (>= heavy_minutes) at the same time.
-#
-# Time box (Fabric ends a session after 4 hours):
-#   - Expected time of a pipeline = longest of its last 3 runs x 1.25.
-#   - No new pipeline starts after start_cutoff_hours (3), or when it would
-#     not finish before the session limit. The round then stops cleanly with
-#     STATUS 'STOPPED_TIME_LIMIT' and the rest in PENDING_PIPELINE_NAMES.
-#   - The last cell exits with that status, so the Data pipeline "Until" loop
-#     starts a fresh session and the next round resumes. Pipelines that
-#     already succeeded are skipped, unless something they depend on runs
-#     again. All rounds of a run share one RUN_ID (ROUND_NO 1, 2, ...).
-#
-# Watchdog: each pipeline runs in a worker thread. The round stops if a
-# pipeline has no Spark job for stall_minutes (20) or runs longer than
-# max(2 x expected, expected + 30 min; 90 min in parallel mode): its Spark
-# jobs are cancelled, a thread dump is printed and the next round runs it
-# again (without the watchdog, and sequentially after a parallel stop).
-#
-# Cleanup: RUNNING rows left behind by a killed session are closed at start
-# (run rows -> ABANDONED, batch rows -> FAILED). A storage "server busy"
-# error waits busy_retry_wait_seconds (180) before the retry.
-# ============================================================
+#   prepImagingStudy(targetLakehouse=..., targetSchema=...)
+#   prepDocInformation(targetLakehouse=..., targetSchema=...)   # <- new
+# ---------------------------------------------------------------------------
