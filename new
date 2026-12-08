@@ -1,7 +1,11 @@
-for sch in ["omop_extension_lh.extn", "omop_extension_lh.silver"]:
-    try:
-        spark.sql(f"SHOW TABLES IN {sch}") \
-             .filter("tableName like '%imaging%' or tableName like '%doc_info%'") \
-             .show(truncate=False)
-    except Exception as e:
-        print(sch, "->", str(e)[:300])
+-- Oracle (Toad), read only: row count of every MV in the ALLERGY schema.
+-- Runs COUNT(*) on each MV through the data dictionary, so no MV name has to be typed.
+-- MV_ALLERGY_X matches the Fabric table TBL_ALLERGY_X (e.g. MV_ALLERGY_MEDS = TBL_ALLERGY_MEDS).
+SELECT m.MVIEW_NAME,
+       m.LAST_REFRESH_DATE,
+       TO_NUMBER(EXTRACTVALUE(
+           XMLTYPE(DBMS_XMLGEN.GETXML('SELECT COUNT(*) C FROM "' || m.OWNER || '"."' || m.MVIEW_NAME || '"')),
+           '/ROWSET/ROW/C')) AS ROW_COUNT
+FROM ALL_MVIEWS m
+WHERE m.OWNER = 'ALLERGY'
+ORDER BY m.MVIEW_NAME;
