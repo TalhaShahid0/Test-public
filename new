@@ -1,11 +1,5 @@
--- Oracle (Toad), read only: row count of every MV in the ALLERGY schema.
--- Runs COUNT(*) on each MV through the data dictionary, so no MV name has to be typed.
--- MV_ALLERGY_X matches the Fabric table TBL_ALLERGY_X (e.g. MV_ALLERGY_MEDS = TBL_ALLERGY_MEDS).
-SELECT m.MVIEW_NAME,
-       m.LAST_REFRESH_DATE,
-       TO_NUMBER(EXTRACTVALUE(
-           XMLTYPE(DBMS_XMLGEN.GETXML('SELECT COUNT(*) C FROM "' || m.OWNER || '"."' || m.MVIEW_NAME || '"')),
-           '/ROWSET/ROW/C')) AS ROW_COUNT
-FROM ALL_MVIEWS m
-WHERE m.OWNER = 'ALLERGY'
-ORDER BY m.MVIEW_NAME;
+SELECT o.OWNER, o.OBJECT_NAME, o.OBJECT_TYPE
+FROM ALL_OBJECTS o
+WHERE o.OBJECT_NAME LIKE '%ALLERGY%'
+  AND o.OBJECT_TYPE IN ('MATERIALIZED VIEW', 'TABLE', 'VIEW')
+ORDER BY o.OWNER, o.OBJECT_NAME;
