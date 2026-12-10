@@ -1,63 +1,52 @@
 # ---------------------------------------------------------------------------
-# omop_extn_silver  ->  NEW CELL (add it below the prepImagingStudy cell)
-# Same pattern as Jay's prepImagingStudy: query -> createOrReplaceSparkManagedTable
-# -> rowCount -> omopLoggerInfo. Source: Oracle (Toad) query on CLARITY.DOC_INFORMATION.
+# omop_extn_gold  ->  NEW CELL (add it below the loadImagingStudy cell)
+# Same pattern as Jay's loadImagingStudy: CAST every column -> createOrReplaceSparkManagedTable
+# (dropTable=False) -> setRetentionAndVacuum -> omopLoggerInfo.
 # ---------------------------------------------------------------------------
 
-def prepDocInformation(targetLakehouse: str | None = None, targetSchema: str = "silver"):
-    """prep silver staging table stg_doc_information in the given lakehouse + schema.
-    Same logic as the Oracle query (CLARITY.DOC_INFORMATION); spp.person_id is added
-    because the gold step joins gold_person on person_id."""
+def loadDocInformation(targetLakehouse: str | None = None, targetSchema: str = "extn"):
+    """load gold table doc_information in the given lakehouse + schema.
+    Using Cast is important to keep data types consistent over time for the gold"""
 
     sql_query = """
-        SELECT DISTINCT
-            di.doc_pt_id AS pat_id,
-            pt.pat_mrn_id AS mrn,
-            zcdit.name AS doc_type,
-            zcds.name AS doc_status,
-            COALESCE(di.doc_recv_time, di.scan_inst_dttm) AS doc_dt,
-            di.doc_expir_time,
-            spp.person_id
-        FROM clarity_lh.clarity.doc_information di
-        JOIN clarity_lh.clarity.patient pt
-            ON di.doc_pt_id = pt.pat_id
-        JOIN omop_cdm_silver.person_mapping spp
-            ON spp.pat_id = pt.pat_id
-        LEFT JOIN clarity_lh.clarity.zc_doc_info_type zcdit
-            ON di.doc_info_type_c = zcdit.doc_info_type_c
-        LEFT JOIN clarity_lh.clarity.zc_doc_stat zcds
-            ON di.doc_stat_c = zcds.doc_stat_c
+    SELECT
+        CAST(s.person_id AS BIGINT) AS person_id,
+        CAST(s.doc_type AS STRING) AS doc_type,
+        CAST(s.doc_status AS STRING) AS doc_status,
+        CAST(s.doc_dt AS TIMESTAMP) AS doc_datetime,
+        CAST(s.doc_expir_time AS TIMESTAMP) AS doc_expir_datetime
+    FROM silver.stg_doc_information s
+    JOIN gold_person g
+        ON g.person_id = CAST(s.person_id AS INT)
+
     """
 
-    stagingTable = f"{targetSchema}.stg_doc_information"
+    goldTable = f"{targetSchema}.doc_information"
 
     createOrReplaceSparkManagedTable(
         sparkSQLQuery=sql_query,
         lakehouseName=targetLakehouse,
-        tableName=stagingTable,
-        dropTable=True,
+        tableName=goldTable,
+        dropTable=False,
     )
 
-    fullTableName = f"{targetLakehouse}.{stagingTable}" if targetLakehouse else stagingTable
-    rowCount = spark.table(fullTableName).count()
+    setRetentionAndVacuum(f"{targetLakehouse}.{goldTable}", retentionHours=0)
 
     omopLoggerInfo(
-        prepDocInformation.__name__
+        loadDocInformation.__name__
         + " -> "
-        + "Staging table for doc information: "
-        + stagingTable
+        + "Gold table for doc information: "
+        + goldTable
         + " created in lakehouse: "
-        + str(targetLakehouse)
-        + " with rowCount: "
-        + str(rowCount),
+        + str(targetLakehouse),
         logFolderPath,
     )
 
 
 # ---------------------------------------------------------------------------
-# CALL: in the cell where prepImagingStudy(...) is called, add one line below it
+# CALL: in the cell where loadImagingStudy(...) is called, add one line below it
 # with the SAME arguments, e.g.:
 #
-#   prepImagingStudy(targetLakehouse=..., targetSchema=...)
-#   prepDocInformation(targetLakehouse=..., targetSchema=...)   # <- new
+#   loadImagingStudy(targetLakehouse=..., targetSchema=...)
+#   loadDocInformation(targetLakehouse=..., targetSchema=...)   # <- new
 # ---------------------------------------------------------------------------
