@@ -1,52 +1,61 @@
 # ---------------------------------------------------------------------------
-# omop_extn_gold  ->  NEW CELL (add it below the loadImagingStudy cell)
-# Same pattern as Jay's loadImagingStudy: CAST every column -> createOrReplaceSparkManagedTable
-# (dropTable=False) -> setRetentionAndVacuum -> omopLoggerInfo.
-# ---------------------------------------------------------------------------
-
-def loadDocInformation(targetLakehouse: str | None = None, targetSchema: str = "extn"):
-    """load gold table doc_information in the given lakehouse + schema.
-    Using Cast is important to keep data types consistent over time for the gold"""
-
-    sql_query = """
-    SELECT
-        CAST(s.person_id AS BIGINT) AS person_id,
-        CAST(s.doc_type AS STRING) AS doc_type,
-        CAST(s.doc_status AS STRING) AS doc_status,
-        CAST(s.doc_dt AS TIMESTAMP) AS doc_datetime,
-        CAST(s.doc_expir_time AS TIMESTAMP) AS doc_expir_datetime
-    FROM silver.stg_doc_information s
-    JOIN gold_person g
-        ON g.person_id = CAST(s.person_id AS INT)
-
-    """
-
-    goldTable = f"{targetSchema}.doc_information"
-
-    createOrReplaceSparkManagedTable(
-        sparkSQLQuery=sql_query,
-        lakehouseName=targetLakehouse,
-        tableName=goldTable,
-        dropTable=False,
-    )
-
-    setRetentionAndVacuum(f"{targetLakehouse}.{goldTable}", retentionHours=0)
-
-    omopLoggerInfo(
-        loadDocInformation.__name__
-        + " -> "
-        + "Gold table for doc information: "
-        + goldTable
-        + " created in lakehouse: "
-        + str(targetLakehouse),
-        logFolderPath,
-    )
-
-
-# ---------------------------------------------------------------------------
-# CALL: in the cell where loadImagingStudy(...) is called, add one line below it
-# with the SAME arguments, e.g.:
+# omop_extn_data_quality_checks  ->  cell 9 (the unittest cell)
+# Same pattern as Jay's TestImagingStudy.
 #
-#   loadImagingStudy(targetLakehouse=..., targetSchema=...)
-#   loadDocInformation(targetLakehouse=..., targetSchema=...)   # <- new
+# STEP 1: paste this class in cell 9, right ABOVE the line
+#         test_suite = unittest.TestSuite()
+# ---------------------------------------------------------------------------
+
+class TestDocInformation(unittest.TestCase):
+    def setUp(self):
+        warnings.filterwarnings("ignore", category=ResourceWarning, message="unclosed <socket.socket")
+
+    def test_docInformationRowCounts(self):
+        # silver/lakehouse = silver schema
+        # count rows from stg_doc_information that successfully join to gold person
+        expectedCount = getTableRowCount(
+            "(SELECT s.* FROM omop_extn_lh.silver.stg_doc_information s "
+            "JOIN gold_person p ON s.person_id = p.person_id) t"
+        )
+
+        # gold/lakehouse = extn schema
+        actualCount = getTableRowCount('omop_extn_lh.extn.doc_information')
+        assertionErrorMessage = "number of patients from the source did not match with number of patients in the destination"
+        self.assertEqual(expectedCount, actualCount, assertionErrorMessage)
+        self.assertTrue(actualCount > 0 , "The gold lakehouse table has no rows")
+
+
+    def test_docInformationDocTypeNonNullPctAbove50(self):
+        """Ensure >50% of doc_type values are non-null."""
+        pct = getNonNullPercentage(
+            "omop_extn_lh.extn.doc_information",
+            "doc_type",
+        )
+        self.assertGreater(
+            pct,
+            50.0,
+            f"doc_type non-null percentage too low: {pct:.2f}% (expected > 50%)",
+        )
+
+    def test_docInformationDocDatetimeNonNullPctAbove50(self):
+        """Ensure >50% of doc_datetime values are non-null."""
+        pct = getNonNullPercentage(
+            "omop_extn_lh.extn.doc_information",
+            "doc_datetime",
+        )
+        self.assertGreater(
+            pct,
+            50.0,
+            f"doc_datetime non-null percentage too low: {pct:.2f}% (expected > 50%)",
+        )
+
+
+# ---------------------------------------------------------------------------
+# STEP 2: in the same cell, below the existing line
+#     test_suite.addTest(loader.loadTestsFromTestCase(TestImagingStudy))
+# add this one line:
+#
+#     test_suite.addTest(loader.loadTestsFromTestCase(TestDocInformation))
+#
+# Nothing else changes: runner, omopLoggerInfo and the Teams alert stay as they are.
 # ---------------------------------------------------------------------------
