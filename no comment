@@ -1,2 +1,74 @@
-spark.sql("DROP TABLE IF EXISTS omop_extn_lh.extn.doc_information")
-print("old doc_information dropped")
+# ============================================================================
+# CHECK_STORAGE: where is the storage of ALLERGY_LH going? (read only)
+#
+# For every Delta table in the lakehouse schema it prints:
+#   live GB    = files the current table version uses (DESCRIBE DETAIL)
+#   on disk GB = all data files in the table folder (OneLake listing)
+#   unused GB  = on disk - live: old files that VACUUM can delete once they
+#                are older than the retention (7 days by default)
+#   log GB     = the _delta_log folder
+#   in CONFIG  = written by the sync pipeline, or some other / old table
+# and at the end the size of the lakehouse Files area.
+# Changes nothing. Run in its own notebook with ALLERGY_LH as default
+# lakehouse, cell 1: %run CONFIG_NB (for the list of our tables), cell 2: this.
+# ============================================================================
+import time
+
+SCHEMA = "ALLERGY_LH.ALLERGY_DELTA"
+STOP_SESSION_AT_END = True
+OURS = {c["target_table"].split(".")[-1].upper() for c in pipeline_configs} | {
+    c["batch_table"].split(".")[-1].upper() for c in pipeline_configs} | {
+    "ALLERGY_ETL_RUN_LOG", "ALLERGY_ETL_STEP_LOG"}
+
+
+def _folder(path):
+    """(data GB, _delta_log GB) of a folder, or (None, None)."""
+    try:
+        data = log = 0
+        stack = [(path, False)]
+        while stack:
+            p, in_log = stack.pop()
+            for f in notebookutils.fs.ls(p):
+                if f.isDir:
+                    stack.append((f.path, in_log or f.name.rstrip("/") == "_delta_log"))
+                elif in_log:
+                    log += f.size
+                else:
+                    data += f.size
+        return data / 2 ** 30, log / 2 ** 30
+    except Exception:
+        return None, None
+
+
+t0 = time.time()
+rows = []
+for r in spark.sql(f"SHOW TABLES IN {SCHEMA}").collect():
+    name = r["tableName"]
+    full = f"{SCHEMA}.{name}"
+    try:
+        d = spark.sql(f"DESCRIBE DETAIL {full}").collect()[0]
+        live = (d["sizeInBytes"] or 0) / 2 ** 30
+        disk, log = _folder(d["location"])
+        rows.append((name, live, disk, log, int(d["numFiles"] or 0), name.upper() in OURS))
+    except Exception as e:
+        rows.append((name, None, None, None, None, name.upper() in OURS))
+        print(f"{name}: could not read ({str(e)[:120]})")
+
+f = lambda v: f"{v:9.2f}" if v is not None else f"{'-':>9}"
+print(f"{'table':<40} {'live GB':>9} {'on disk':>9} {'unused':>9} {'log GB':>9} {'files':>7}  in CONFIG")
+tot = [0.0, 0.0, 0.0, 0.0]
+for name, live, disk, log, n, ours in sorted(rows, key=lambda x: -(x[2] or x[1] or 0)):
+    unused = (disk - live) if disk is not None and live is not None else None
+    for i, v in enumerate((live, disk, unused, log)):
+        tot[i] += v or 0
+    print(f"{name:<40} {f(live)} {f(disk)} {f(unused)} {f(log)} {n if n is not None else '-':>7}  {'yes' if ours else 'NO'}")
+print(f"{'TOTAL':<40} {f(tot[0])} {f(tot[1])} {f(tot[2])} {f(tot[3])}")
+
+files_gb, _ = _folder("Files/")
+print(f"\nLakehouse Files area: {f(files_gb).strip()} GB")
+print(f"Done in {(time.time() - t0) / 60:.1f} min")
+if STOP_SESSION_AT_END:
+    try:
+        notebookutils.session.stop()
+    except Exception:
+        pass
