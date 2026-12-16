@@ -1,7 +1,1 @@
-10
-
-If the session time limit is reached, the orchestrator stops the round cleanly and the Data pipeline continues the run in a new session under the same run ID. Pipelines that already succeeded in the run are skipped, unless a table they depend on is loaded again.
-
-11
-
-After a fully successful run, VACUUM removes data files that are no longer referenced by the current table version and are older than 7 days.
+Assign ALLERGY_VISITS_KEY to new records. TBL_ALLERGY_VISITS has no configured natural key, so ROW_HASH is calculated over the full record and a changed record is stored as a soft delete of the old version plus a new record.
