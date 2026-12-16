@@ -1,11 +1,18 @@
--- Oracle (Toad), read only. Counts only. Round 4.
+-- Round 5 (Oracle / Toad): find the SQL that loads MV_ALLERGY_SKINTEST.
+-- Returns code and object info only, no patient data.
 
--- SKINTEST: dates and authors per form (compare with Fabric query 2)
-SELECT FORM_ID,
-       COUNT(DISTINCT NOTE_CREATED)   AS DISTINCT_DATES,
-       MIN(NOTE_CREATED)              AS MIN_DATE,
-       MAX(NOTE_CREATED)              AS MAX_DATE,
-       COUNT(DISTINCT NOTE_AUTHOR_ID) AS AUTHORS
-FROM ALLERGY.MV_ALLERGY_SKINTEST
-GROUP BY FORM_ID
-ORDER BY FORM_ID;
+-- 1) Which procedure / package / job mentions the table
+SELECT OWNER, NAME, TYPE, LINE, TEXT
+FROM ALL_SOURCE
+WHERE UPPER(TEXT) LIKE '%MV_ALLERGY_SKINTEST%'
+ORDER BY OWNER, NAME, TYPE, LINE;
+
+-- 2) Is it a real materialized view? If yes, its query is here
+SELECT OWNER, MVIEW_NAME, LAST_REFRESH_DATE, QUERY
+FROM ALL_MVIEWS
+WHERE MVIEW_NAME = 'MV_ALLERGY_SKINTEST';
+
+-- 3) When the table was created / last changed
+SELECT OWNER, OBJECT_NAME, OBJECT_TYPE, CREATED, LAST_DDL_TIME
+FROM ALL_OBJECTS
+WHERE OBJECT_NAME = 'MV_ALLERGY_SKINTEST';
