@@ -1,18 +1,5 @@
--- Round 5 (Oracle / Toad): find the SQL that loads MV_ALLERGY_SKINTEST.
--- Returns code and object info only, no patient data.
-
--- 1) Which procedure / package / job mentions the table
-SELECT OWNER, NAME, TYPE, LINE, TEXT
-FROM ALL_SOURCE
-WHERE UPPER(TEXT) LIKE '%MV_ALLERGY_SKINTEST%'
-ORDER BY OWNER, NAME, TYPE, LINE;
-
--- 2) Is it a real materialized view? If yes, its query is here
-SELECT OWNER, MVIEW_NAME, LAST_REFRESH_DATE, QUERY
-FROM ALL_MVIEWS
-WHERE MVIEW_NAME = 'MV_ALLERGY_SKINTEST';
-
--- 3) When the table was created / last changed
-SELECT OWNER, OBJECT_NAME, OBJECT_TYPE, CREATED, LAST_DDL_TIME
-FROM ALL_OBJECTS
-WHERE OBJECT_NAME = 'MV_ALLERGY_SKINTEST';
+-- SKINTEST rows per form (Oracle / Toad). Counts only.
+SELECT FORM_ID, COUNT(*) AS ROWS_ORACLE
+FROM ALLERGY.MV_ALLERGY_SKINTEST
+GROUP BY FORM_ID
+ORDER BY FORM_ID;
