@@ -1,5 +1,1 @@
-Storage:
-
-Each of the 25 configured pipelines writes one Delta table in ALLERGY_LH.ALLERGY_DELTA.
-Batch tracking is stored in ALLERGY_BATCHES.
-Orchestration monitoring is stored in ALLERGY_ETL_RUN_LOG (one row per run round) and ALLERGY_ETL_STEP_LOG (one row per pipeline attempt).
+A Fabric Spark session is ended after 4 hours (workspace maximum job lifetime). The orchestrator therefore runs in time-boxed rounds, and the Fabric Data pipeline continues an unfinished run in a new session.
