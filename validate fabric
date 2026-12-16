@@ -1,31 +1,38 @@
--- Fabric SQL analytics endpoint of ALLERGY_LH (T-SQL), read only. Counts only.
+-- Fabric SQL analytics endpoint of ALLERGY_LH (T-SQL), read only. Counts only. Round 2.
+-- In a notebook, put each query in its own cell.
 
--- 1) Rows each Fabric source query returned in its last successful run (SOURCE_RECORD_COUNT)
---    vs current rows in the target (TOTAL_TARGET_COUNT). If SOURCE > TARGET, the Fabric
---    source itself returned duplicate rows.
-SELECT b.PIPELINE_NAME, b.BATCH_END_DTTM, b.SOURCE_RECORD_COUNT, b.TOTAL_TARGET_COUNT
-FROM (
-    SELECT t.*, ROW_NUMBER() OVER (PARTITION BY t.PIPELINE_NAME ORDER BY t.BATCH_ID DESC) AS RN
-    FROM ALLERGY_DELTA.ALLERGY_BATCHES t
-    WHERE t.STATUS = 'SUCCESS'
-      AND t.PIPELINE_NAME IN ('TBL_ALLERGY_PAT_ENC', 'TBL_ALLERGY_OR_REPORT', 'TBL_ALLERGY_OR_SCHE',
-                              'TBL_ALLERGY_MEDS', 'TBL_ALLERGY_SKINTEST', 'TBL_ALLERGY_NOTES_C')
-) b
-WHERE b.RN = 1
-ORDER BY b.PIPELINE_NAME;
+-- 2) SKINTEST by form (same columns as Oracle query 2)
+WITH s AS (
+    SELECT x.*
+    FROM (SELECT t.*, ROW_NUMBER() OVER (PARTITION BY t.ROW_HASH
+                                         ORDER BY t.DW_UPDATED_AT DESC, t.BATCH_ID DESC) AS RN
+          FROM ALLERGY_DELTA.TBL_ALLERGY_SKINTEST t) x
+    WHERE x.RN = 1 AND COALESCE(x.IS_DELETED, 0) = 0
+),
+a AS (
+    SELECT d.FORM_ID, COUNT(*) AS ROWS_NO_AUTHOR
+    FROM (SELECT DISTINCT PAT_ID, PAT_ENC_CSN_ID, FORM_NAME, FORM_ID, CONCEPT_NAME, ABBREVIATION,
+                 CONCEPT_VALUE, CONCEPT_ID, CONCEPT_SOURCE, DEPARTMENT_ID, DEPARTMENT_NAME,
+                 NOTE_ENCOUNTER_NOTE_ID
+          FROM s) d
+    GROUP BY d.FORM_ID
+),
+b AS (
+    SELECT d.FORM_ID, COUNT(*) AS NOTE_VERSIONS
+    FROM (SELECT DISTINCT FORM_ID, NOTE_ENCOUNTER_NOTE_ID, NOTE_CREATED FROM s) d
+    GROUP BY d.FORM_ID
+)
+SELECT a.FORM_ID, a.ROWS_NO_AUTHOR, b.NOTE_VERSIONS
+FROM a JOIN b ON a.FORM_ID = b.FORM_ID
+ORDER BY a.FORM_ID;
 
 
--- 2) SKINTEST by form (same columns as the Oracle query 2)
-SELECT x.FORM_ID,
-       COUNT(*)                                  AS ROW_COUNT,
-       COUNT(DISTINCT x.NOTE_ENCOUNTER_NOTE_ID)  AS NOTES,
-       COUNT(DISTINCT x.CONCEPT_ID)              AS CONCEPTS,
-       MAX(x.NOTE_CREATED)                       AS LAST_NOTE_CREATED
-FROM (
-    SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.ROW_HASH
-                                   ORDER BY s.DW_UPDATED_AT DESC, s.BATCH_ID DESC) AS RN
-    FROM ALLERGY_DELTA.TBL_ALLERGY_SKINTEST s
-) x
+-- 3) MEDS by year of CONTACT_DATE (reads all MEDS rows; can take a few minutes)
+SELECT YEAR(x.CONTACT_DATE) AS CONTACT_YEAR, COUNT(*) AS ROW_COUNT
+FROM (SELECT t.CONTACT_DATE, t.IS_DELETED,
+             ROW_NUMBER() OVER (PARTITION BY t.ROW_HASH
+                                ORDER BY t.DW_UPDATED_AT DESC, t.BATCH_ID DESC) AS RN
+      FROM ALLERGY_DELTA.TBL_ALLERGY_MEDS t) x
 WHERE x.RN = 1 AND COALESCE(x.IS_DELETED, 0) = 0
-GROUP BY x.FORM_ID
-ORDER BY x.FORM_ID;
+GROUP BY YEAR(x.CONTACT_DATE)
+ORDER BY CONTACT_YEAR;
