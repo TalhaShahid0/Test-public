@@ -1,7 +1,1 @@
-DR-0200. Replace with:
-
-Target tables must support ROW_HASH, IS_DELETED, DW_UPDATED_AT and BATCH_ID technical columns for synchronization and history management.
-
-DR-0400. Replace with:
-
-For tables with a configured natural key, surrogate keys must remain stable for that key across historical versions.
+Delta table versions remain available for time travel for 7 days, because VACUUM keeps files that are no longer referenced for 168 hours.
