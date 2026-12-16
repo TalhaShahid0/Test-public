@@ -1,7 +1,7 @@
-Step 3. Replace with:
+10
 
-Each configured Allergy pipeline is executed through the batch-tracked ETL framework in dependency order. A pipeline that reads another target table runs after that table is loaded.
+If the session time limit is reached, the orchestrator stops the round cleanly and the Data pipeline continues the run in a new session under the same run ID. Pipelines that already succeeded in the run are skipped, unless a table they depend on is loaded again.
 
-Step 6. Replace with:
+11
 
-Surrogate keys are assigned to new records. For tables with a configured natural key, the existing surrogate key is retained for that key.
+After a fully successful run, VACUUM removes data files that are no longer referenced by the current table version and are older than 7 days.
