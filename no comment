@@ -1,1 +1,7 @@
-Storage cleanup (VACUUM after each successful run)
+Step 3. Replace with:
+
+Each configured Allergy pipeline is executed through the batch-tracked ETL framework in dependency order. A pipeline that reads another target table runs after that table is loaded.
+
+Step 6. Replace with:
+
+Surrogate keys are assigned to new records. For tables with a configured natural key, the existing surrogate key is retained for that key.
