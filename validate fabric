@@ -1,0 +1,31 @@
+-- Fabric SQL analytics endpoint of ALLERGY_LH (T-SQL), read only. Counts only.
+
+-- 1) Rows each Fabric source query returned in its last successful run (SOURCE_RECORD_COUNT)
+--    vs current rows in the target (TOTAL_TARGET_COUNT). If SOURCE > TARGET, the Fabric
+--    source itself returned duplicate rows.
+SELECT b.PIPELINE_NAME, b.BATCH_END_DTTM, b.SOURCE_RECORD_COUNT, b.TOTAL_TARGET_COUNT
+FROM (
+    SELECT t.*, ROW_NUMBER() OVER (PARTITION BY t.PIPELINE_NAME ORDER BY t.BATCH_ID DESC) AS RN
+    FROM ALLERGY_DELTA.ALLERGY_BATCHES t
+    WHERE t.STATUS = 'SUCCESS'
+      AND t.PIPELINE_NAME IN ('TBL_ALLERGY_PAT_ENC', 'TBL_ALLERGY_OR_REPORT', 'TBL_ALLERGY_OR_SCHE',
+                              'TBL_ALLERGY_MEDS', 'TBL_ALLERGY_SKINTEST', 'TBL_ALLERGY_NOTES_C')
+) b
+WHERE b.RN = 1
+ORDER BY b.PIPELINE_NAME;
+
+
+-- 2) SKINTEST by form (same columns as the Oracle query 2)
+SELECT x.FORM_ID,
+       COUNT(*)                                  AS ROW_COUNT,
+       COUNT(DISTINCT x.NOTE_ENCOUNTER_NOTE_ID)  AS NOTES,
+       COUNT(DISTINCT x.CONCEPT_ID)              AS CONCEPTS,
+       MAX(x.NOTE_CREATED)                       AS LAST_NOTE_CREATED
+FROM (
+    SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.ROW_HASH
+                                   ORDER BY s.DW_UPDATED_AT DESC, s.BATCH_ID DESC) AS RN
+    FROM ALLERGY_DELTA.TBL_ALLERGY_SKINTEST s
+) x
+WHERE x.RN = 1 AND COALESCE(x.IS_DELETED, 0) = 0
+GROUP BY x.FORM_ID
+ORDER BY x.FORM_ID;
