@@ -1,1 +1,7 @@
-Assign ALLERGY_VISITS_KEY to new records. TBL_ALLERGY_VISITS has no configured natural key, so ROW_HASH is calculated over the full record and a changed record is stored as a soft delete of the old version plus a new record.
+DR-0200. Replace with:
+
+Target tables must support ROW_HASH, IS_DELETED, DW_UPDATED_AT and BATCH_ID technical columns for synchronization and history management.
+
+DR-0400. Replace with:
+
+For tables with a configured natural key, surrogate keys must remain stable for that key across historical versions.
