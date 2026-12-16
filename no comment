@@ -1,1 +1,1 @@
-Because historical versions are retained, storage grows with every change in the source. VACUUM removes only data files that are no longer referenced by the current table version. It does not reduce the retained history. Reducing storage further would require a history retention rule, such as purging versions older than an agreed period.
+Storage cleanup (VACUUM after each successful run)
