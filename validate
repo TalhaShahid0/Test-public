@@ -1,3 +1,5 @@
+SELECT VALUE FROM NLS_SESSION_PARAMETERS WHERE PARAMETER = 'NLS_SORT';
+
 -- Sample record check, Oracle (Toad), read only. Run one query at a time.
 -- Each query picks the 3 smallest record IDs of the MV and shows all their rows.
 -- The Fabric file picks the same IDs on its own, so the two results can be put side by side.
